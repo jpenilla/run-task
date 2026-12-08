@@ -43,8 +43,8 @@ Options:
 Arguments after -- are passed to the server.
 
 Environment:
+  RUN_TASK_JVM_ARGS     Extra JVM options for the server, e.g. "-Xmx4G"
   RUN_TASK_GRADLE_ARGS  Extra arguments for Gradle, e.g. "--offline"
-  JDK_JAVA_OPTIONS      Extra JVM options for this run, read by java itself
 USAGE
 }
 
@@ -120,6 +120,11 @@ fi
 if { $prepare || $print_command; } && [ $# -gt 0 ]; then
   usage_error "server arguments are only accepted when launching"
 fi
+if [ -n "${JDK_JAVA_OPTIONS-}" ]; then
+  # java reads it in every JVM it starts, so it would reach both Gradle and the server
+  echo "$script_name: JDK_JAVA_OPTIONS is set, which would apply to both Gradle and the server; unset it and use RUN_TASK_JVM_ARGS for the server, or -Dorg.gradle.jvmargs=... in RUN_TASK_GRADLE_ARGS for Gradle" >&2
+  exit 1
+fi
 
 if ! $no_build; then
   rm -f "$export_dir/format"
@@ -151,14 +156,15 @@ fi
 if $prepare; then
   exit 0
 fi
+jvm_args=${RUN_TASK_JVM_ARGS-}
 if [ -n "$debug" ]; then
   # java can only load the debugger agent once, so refuse rather than guess which one was meant
   jdwp_pattern='-agentlib:jdwp|-Xrunjdwp|-agentpath:[^ "]*jdwp'
   existing=
   if grep -Eq -- "$jdwp_pattern" "$export_dir/launch.args"; then
     existing="the run task's JVM arguments, from its jvmArgs or Gradle's --debug-jvm (remove it, or run without $debug)"
-  elif printf '%s\n' "${JDK_JAVA_OPTIONS-}" | grep -Eq -- "$jdwp_pattern"; then
-    existing="JDK_JAVA_OPTIONS (unset it, or run without $debug)"
+  elif printf '%s\n' "$jvm_args" | grep -Eq -- "$jdwp_pattern"; then
+    existing="RUN_TASK_JVM_ARGS (remove it, or run without $debug)"
   elif printf '%s\n' "${JAVA_TOOL_OPTIONS-}" | grep -Eq -- "$jdwp_pattern"; then
     existing="JAVA_TOOL_OPTIONS (unset it, or run without $debug)"
   fi
@@ -166,13 +172,17 @@ if [ -n "$debug" ]; then
     echo "$script_name: can't use $debug, a debugger agent is already configured in $existing" >&2
     exit 1
   fi
-  JDK_JAVA_OPTIONS="${JDK_JAVA_OPTIONS:+$JDK_JAVA_OPTIONS }-agentlib:jdwp=transport=dt_socket,server=$debug_server,suspend=$debug_suspend,address=$debug_address"
+  jvm_args="${jvm_args:+$jvm_args }-agentlib:jdwp=transport=dt_socket,server=$debug_server,suspend=$debug_suspend,address=$debug_address"
+fi
+if [ -n "$jvm_args" ]; then
+  # Gradle is done, so only the server's java reads this
+  JDK_JAVA_OPTIONS=$jvm_args
   export JDK_JAVA_OPTIONS
 fi
 
 if $print_command; then
-  if [ -n "$debug" ]; then
-    echo "# Launched with JDK_JAVA_OPTIONS='$JDK_JAVA_OPTIONS'"
+  if [ -n "$jvm_args" ]; then
+    echo "# Launched with JDK_JAVA_OPTIONS='$jvm_args'"
   fi
   cat "$export_dir/launch.sh"
   exit 0
