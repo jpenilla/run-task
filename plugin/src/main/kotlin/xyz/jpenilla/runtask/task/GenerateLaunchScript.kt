@@ -152,6 +152,7 @@ public abstract class GenerateLaunchScript : DefaultTask() {
         "@JVM_ARG_FILE@" to LaunchFiles.JVM_ARG_FILE,
         "@FORMAT_FILE@" to LaunchFiles.FORMAT,
         "@EXPORT_PROPERTY@" to Constants.Properties.EXPORT_LAUNCH,
+        "@EXPORT_TASK_PROPERTY@" to Constants.Properties.EXPORT_LAUNCH_TASK,
         "@FORMAT_PROPERTY@" to Constants.Properties.LAUNCH_FORMAT,
       )
     )

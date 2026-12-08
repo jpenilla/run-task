@@ -16,7 +16,17 @@ format=1
 task=':tester:runVelocity'
 regenerate=':tester:generateLaunchScript --task=runVelocity'
 script_name=$(basename -- "$0")
-script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+# Resolve symlinks to this script, like gradlew does, so the paths below are relative to the real file
+script_path=$0
+while [ -h "$script_path" ]; do
+  link=$(ls -ld "$script_path")
+  link=${link#*' -> '}
+  case $link in
+    /*) script_path=$link ;;
+    *) script_path=$(dirname -- "$script_path")/$link ;;
+  esac
+done
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd -P)
 root_dir="$script_dir"'/..'
 export_dir="$script_dir"'/build/run-task/launch/runVelocity'
 
@@ -29,7 +39,6 @@ Runs the Gradle task '$task' without Gradle in between.
 Options:
   --prepare        Run Gradle and write the launch files, then exit
   --no-build       Skip Gradle and launch using the last written launch files
-  --print-command  Print the launch command instead of running it
   --debug[=ADDR]   Listen for a debugger on ADDR ([HOST:]PORT, default
                    localhost:5005)
   --debug-wait[=ADDR]
@@ -49,6 +58,13 @@ Environment:
 USAGE
 }
 
+# Splits $1 like a shell command line, honoring quotes but expanding nothing, and backslash-escapes
+# each word for eval. This is how gradlew splits JAVA_OPTS and GRADLE_OPTS, with printf instead of
+# xargs' default echo so words like -e stay intact.
+split_for_eval() {
+  printf '%s\n' "$1" | xargs -n1 printf '%s\n' | sed 's~[^-[:alnum:]+,./:=@_]~\\&~g' | tr '\n' ' '
+}
+
 usage_error() {
   echo "$script_name: $1" >&2
   echo "Try '$script_name --help'." >&2
@@ -57,7 +73,6 @@ usage_error() {
 
 prepare=false
 no_build=false
-print_command=false
 debug=
 debug_server=y
 debug_suspend=n
@@ -66,7 +81,6 @@ while [ $# -gt 0 ]; do
   case $1 in
     --prepare) prepare=true ;;
     --no-build) no_build=true ;;
-    --print-command) print_command=true ;;
     --debug | --debug=* | --debug-wait | --debug-wait=* | --debug-connect | --debug-connect=*)
       if [ -n "$debug" ]; then
         usage_error "only one of --debug, --debug-wait, and --debug-connect can be given"
@@ -112,20 +126,19 @@ done
 if $prepare && $no_build; then
   usage_error "--prepare and --no-build can't be combined"
 fi
-if $prepare && $print_command; then
-  usage_error "--prepare and --print-command can't be combined"
-fi
 if $prepare && [ -n "$debug" ]; then
   usage_error "$debug only applies when launching, not with --prepare"
 fi
-if { $prepare || $print_command; } && [ $# -gt 0 ]; then
+if $prepare && [ $# -gt 0 ]; then
   usage_error "server arguments are only accepted when launching"
 fi
-if [ -n "${JDK_JAVA_OPTIONS-}" ]; then
-  # java reads it in every JVM it starts, so it would reach both Gradle and the server
-  echo "$script_name: JDK_JAVA_OPTIONS is set, which would apply to both Gradle and the server; unset it and use RUN_TASK_JVM_ARGS for the server, or -Dorg.gradle.jvmargs=... in RUN_TASK_GRADLE_ARGS for Gradle" >&2
-  exit 1
-fi
+check_quotes() {
+  if ! printf '%s\n' "$2" | xargs -n1 printf '%s\n' >/dev/null 2>&1; then
+    usage_error "$1 has an unmatched quote"
+  fi
+}
+check_quotes RUN_TASK_JVM_ARGS "${RUN_TASK_JVM_ARGS-}"
+check_quotes RUN_TASK_GRADLE_ARGS "${RUN_TASK_GRADLE_ARGS-}"
 
 if ! $no_build; then
   rm -f "$export_dir/format"
@@ -134,11 +147,15 @@ if ! $no_build; then
   if command -v cygpath >/dev/null 2>&1; then
     gradle_export_dir=$(cygpath -w "$export_dir")
   fi
-  # shellcheck disable=SC2086 # RUN_TASK_GRADLE_ARGS is intentionally split
-  "$root_dir/gradlew" -p "$root_dir" --console=plain "$task" \
-    "-Pxyz.jpenilla.run-task.exportLaunch=$gradle_export_dir" \
-    "-Pxyz.jpenilla.run-task.launchFormat=$format" \
-    $RUN_TASK_GRADLE_ARGS </dev/null
+  # In a subshell, so the server arguments in "$@" are kept
+  (
+    eval "set -- $(split_for_eval "${RUN_TASK_GRADLE_ARGS-}")"
+    "$root_dir/gradlew" -p "$root_dir" --console=plain "$task" \
+      "-Pxyz.jpenilla.run-task.exportLaunch=$gradle_export_dir" \
+      "-Pxyz.jpenilla.run-task.exportLaunchTask=$task" \
+      "-Pxyz.jpenilla.run-task.launchFormat=$format" \
+      "$@" </dev/null
+  )
 fi
 
 if [ ! -f "$export_dir/format" ]; then
@@ -168,6 +185,8 @@ if [ -n "$debug" ]; then
     existing="RUN_TASK_JVM_ARGS (remove it, or run without $debug)"
   elif printf '%s\n' "${JAVA_TOOL_OPTIONS-}" | grep -Eq -- "$jdwp_pattern"; then
     existing="JAVA_TOOL_OPTIONS (unset it, or run without $debug)"
+  elif printf '%s\n' "${JDK_JAVA_OPTIONS-}" | grep -Eq -- "$jdwp_pattern"; then
+    existing="JDK_JAVA_OPTIONS (unset it, or run without $debug)"
   fi
   if [ -n "$existing" ]; then
     echo "$script_name: can't use $debug, a debugger agent is already configured in $existing" >&2
@@ -176,12 +195,5 @@ if [ -n "$debug" ]; then
   jvm_args="${jvm_args:+$jvm_args }-agentlib:jdwp=transport=dt_socket,server=$debug_server,suspend=$debug_suspend,address=$debug_address"
 fi
 
-if $print_command; then
-  if [ -n "$jvm_args" ]; then
-    echo "# Launched with extra JVM arguments: $jvm_args"
-  fi
-  cat "$export_dir/launch.sh"
-  exit 0
-fi
 # The extra JVM arguments go after the run task's own, so they take precedence
 exec /bin/sh "$export_dir/launch.sh" "$jvm_args" "$@"

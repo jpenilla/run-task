@@ -87,6 +87,7 @@ internal object Constants {
     const val UPDATE_CHECK_FREQUENCY = "xyz.jpenilla.run-task.updateCheckFrequency"
     const val UPDATE_CHECK_FREQUENCY_LEGACY = "xyz.jpenilla.run-paper.updateCheckFrequency"
     const val EXPORT_LAUNCH = "xyz.jpenilla.run-task.exportLaunch"
+    const val EXPORT_LAUNCH_TASK = "xyz.jpenilla.run-task.exportLaunchTask"
     const val LAUNCH_FORMAT = "xyz.jpenilla.run-task.launchFormat"
     const val AGENT_GRADLE_RUN = "xyz.jpenilla.run-task.agentGradleRun"
   }

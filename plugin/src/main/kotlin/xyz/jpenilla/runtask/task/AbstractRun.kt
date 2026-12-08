@@ -109,6 +109,12 @@ public abstract class AbstractRun : JavaExec() {
   private val launchExportDirectory: Provider<String> = providerFactory.gradleProperty(Constants.Properties.EXPORT_LAUNCH)
 
   /**
+   * The path of the task to export. Other run tasks in the same build, such as ones the
+   * exported task depends on, run as usual.
+   */
+  private val launchExportTask: Provider<String> = providerFactory.gradleProperty(Constants.Properties.EXPORT_LAUNCH_TASK)
+
+  /**
    * The launch format expected by the script requesting a launch export.
    */
   private val requestedLaunchFormat: Provider<String> = providerFactory.gradleProperty(Constants.Properties.LAUNCH_FORMAT)
@@ -117,6 +123,13 @@ public abstract class AbstractRun : JavaExec() {
    * What to do when an AI coding agent runs the task through Gradle, see [AgentGradleRunMode].
    */
   private val agentGradleRun: Provider<String> = providerFactory.gradleProperty(Constants.Properties.AGENT_GRADLE_RUN)
+
+  /**
+   * The environment the task inherited when it was created, so the launch export only carries the
+   * task's own changes. Comparing against the current environment instead would revert every change
+   * made since the configuration cache entry was stored.
+   */
+  private val inheritedEnvironment: Map<String, String> = environment.mapValues { it.value.toString() }
 
   init {
     init0()
@@ -138,10 +151,12 @@ public abstract class AbstractRun : JavaExec() {
   }
 
   override fun exec() {
-    val exportDirectory = launchExportDirectory.orNull
+    // A launch script drives this build, so don't point agents to launch scripts from any run task in it
+    val launchScriptBuild = launchExportDirectory.isPresent
+    val exportDirectory = launchExportDirectory.orNull?.takeIf { launchExportTask.orNull == path }
     if (exportDirectory != null) {
       checkLaunchFormat()
-    } else {
+    } else if (!launchScriptBuild) {
       checkAgentGradleRun()
     }
 
@@ -229,7 +244,7 @@ public abstract class AbstractRun : JavaExec() {
     val launch = LaunchSpec(
       task = path,
       workingDirectory = workingDir.absolutePath,
-      environment = environmentDifference(environment, System.getenv()),
+      environment = environmentDifference(environment, inheritedEnvironment),
       javaExecutable = javaExecutable,
       javaVersion = launcher.metadata.languageVersion.asInt(),
       jvmArgs = jvmArgs,
