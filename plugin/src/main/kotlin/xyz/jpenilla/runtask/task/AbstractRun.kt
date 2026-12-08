@@ -191,7 +191,7 @@ public abstract class AbstractRun : JavaExec() {
     }
     val agentVariable = detectAgent(System.getenv()) ?: return
     val message = "A launch script runs '$path' without Gradle in between, so stdin goes straight to the server, " +
-      "and stopping it and its exit code work as expected.\n" +
+      "its output isn't passed through Gradle, and stopping it and its exit code work as expected.\n" +
       "Create one with: ./gradlew ${generateLaunchScriptPath()} --task=$name"
     if (mode == AgentGradleRunMode.DENY) {
       error(
