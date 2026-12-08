@@ -106,7 +106,7 @@ while [ $# -gt 0 ]; do
         *:*)
           # The address ends up in a JVM argument, so only allow characters hosts use
           case ${debug_address%:*} in
-            '' | *[!A-Za-z0-9._*:%[\]-]*) usage_error "invalid debug address '$debug_address'; expected [HOST:]PORT" ;;
+            '' | *: | *[!A-Za-z0-9._*:%[\]-]*) usage_error "invalid debug address '$debug_address'; expected [HOST:]PORT" ;;
           esac
           ;;
         *) debug_address=localhost:$debug_address ;;
@@ -164,7 +164,7 @@ if [ ! -f "$export_dir/@FORMAT_FILE@" ]; then
   if $no_build; then
     echo "$script_name: no launch files in $export_dir; run without --no-build first" >&2
   else
-    echo "$script_name: Gradle didn't write launch files to $export_dir; check that the run-task plugin is up to date" >&2
+    echo "$script_name: Gradle didn't write launch files to $export_dir; check that the run task wasn't skipped, and that the run-task plugin is up to date" >&2
   fi
   exit 1
 fi

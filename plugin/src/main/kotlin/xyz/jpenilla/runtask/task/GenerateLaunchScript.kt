@@ -177,7 +177,11 @@ public abstract class GenerateLaunchScript : DefaultTask() {
       requested
     }
     require(taskName in runTaskNames.get()) {
-      usage("'$taskName' is not a run task in project '${projectPath.get()}'.")
+      usage(
+        "'$taskName' is not a run task in project '${projectPath.get()}'. In a multi-project build, run the " +
+          "${Constants.Tasks.GENERATE_LAUNCH_SCRIPT} task of the project that owns the run task, " +
+          "e.g. ./gradlew :<project>:${Constants.Tasks.GENERATE_LAUNCH_SCRIPT} --task=$taskName"
+      )
     }
     return taskName
   }
@@ -224,12 +228,11 @@ public abstract class GenerateLaunchScript : DefaultTask() {
   private fun template(name: String, replacements: Map<String, String>): String {
     val stream = GenerateLaunchScript::class.java.getResourceAsStream("/xyz/jpenilla/runtask/launch/$name")
       ?: error("Missing launch script template '$name'")
-    var text = stream.use { it.readBytes().toString(Charsets.UTF_8) }
-    for ((key, value) in replacements) {
-      text = text.replace(key, value)
+    val text = stream.use { it.readBytes().toString(Charsets.UTF_8) }
+    // One pass, so inserted values are never scanned for placeholders themselves
+    return Regex("@[A-Z_]+@").replace(text) { match ->
+      replacements[match.value] ?: error("Unreplaced placeholder ${match.value} in launch script template '$name'")
     }
-    check(!Regex("@[A-Z_]+@").containsMatchIn(text)) { "Unreplaced placeholder in launch script template '$name'" }
-    return text
   }
 
   private fun makeExecutable(file: Path) {

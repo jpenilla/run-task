@@ -250,6 +250,11 @@ internal fun javaMainArgs(
  * Note that Gradle doesn't pass a few variables to the daemon at all (`APP_NAME_<pid>`,
  * `JAVA_MAIN_CLASS_<pid>`, `TERM_SESSION_ID`, `ITERM_SESSION_ID`), so they can't show up
  * here, and a launcher inherits them from its terminal like any other process would.
+ *
+ * A variable the task sets to the value it already inherited isn't included, since Gradle
+ * doesn't record which variables were set explicitly. With the configuration cache, this
+ * means a later run from an environment where that variable differs gets the new value
+ * rather than the task's.
  */
 internal fun environmentDifference(taskEnvironment: Map<String, Any?>, baseEnvironment: Map<String, String>): LaunchSpec.Environment {
   val set = sortedMapOf<String, String>()
