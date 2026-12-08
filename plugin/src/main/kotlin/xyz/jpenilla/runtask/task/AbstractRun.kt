@@ -128,8 +128,13 @@ public abstract class AbstractRun : JavaExec() {
    * The environment the task inherited when it was created, so the launch export only carries the
    * task's own changes. Comparing against the current environment instead would revert every change
    * made since the configuration cache entry was stored.
+   *
+   * Only taken for launch exports: reading the environment here makes it part of the configuration
+   * cache entry, which would give plain runs a stale environment. Checking the property here also
+   * gives launch exports their own cache entries.
    */
-  private val inheritedEnvironment: Map<String, String> = environment.mapValues { it.value.toString() }
+  private val inheritedEnvironment: Map<String, String>? =
+    if (launchExportDirectory.isPresent) environment.mapValues { it.value.toString() } else null
 
   init {
     init0()
@@ -205,7 +210,7 @@ public abstract class AbstractRun : JavaExec() {
       return
     }
     val agentVariable = detectAgent(System.getenv()) ?: return
-    val message = "A launch script runs '$path' without Gradle in between, so stdin goes straight to the server, " +
+    val message = "A launch script prepares '$path' with Gradle, then runs it directly, so stdin goes straight to the server, " +
       "its output isn't passed through Gradle, and stopping it and its exit code work as expected.\n" +
       "Create one with: ./gradlew ${generateLaunchScriptPath()} --task=$name"
     if (mode == AgentGradleRunMode.DENY) {
@@ -244,7 +249,7 @@ public abstract class AbstractRun : JavaExec() {
     val launch = LaunchSpec(
       task = path,
       workingDirectory = workingDir.absolutePath,
-      environment = environmentDifference(environment, inheritedEnvironment),
+      environment = environmentDifference(environment, checkNotNull(inheritedEnvironment) { "No inherited environment for launch export" }),
       javaExecutable = javaExecutable,
       javaVersion = launcher.metadata.languageVersion.asInt(),
       jvmArgs = jvmArgs,

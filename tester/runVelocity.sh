@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Runs the Gradle task ':tester:runVelocity' directly, without Gradle in between.
+# Prepares the run task ':tester:runVelocity' with Gradle, then runs it directly, without Gradle in between.
 #
 # Gradle is invoked first to bring everything up to date and to write launch files,
 # then the JVM is started with exec, so it gets this terminal and signals directly.
@@ -32,9 +32,10 @@ export_dir="$script_dir"'/build/run-task/launch/runVelocity'
 
 usage() {
   cat <<USAGE
-Usage: $script_name [options] [-- server-args...]
+Usage: $script_name [options] [-- program-args...]
 
-Runs the Gradle task '$task' without Gradle in between.
+Prepares the run task '$task' with Gradle, then runs it directly, without Gradle
+in between.
 
 Options:
   --prepare        Run Gradle and write the launch files, then exit
@@ -50,10 +51,10 @@ Options:
                    in listen mode
   -h, --help       Show this help
 
-Arguments after -- are passed to the server.
+Arguments after -- are passed to the program.
 
 Environment:
-  RUN_TASK_JVM_ARGS     Extra JVM options for the server, e.g. "-Xmx4G"
+  RUN_TASK_JVM_ARGS     Extra JVM options for the program, e.g. "-Xmx4G"
   RUN_TASK_GRADLE_ARGS  Extra arguments for Gradle, e.g. "--offline"
 USAGE
 }
@@ -103,9 +104,10 @@ while [ $# -gt 0 ]; do
       esac
       case $debug_address in
         *:*)
-          if [ -z "${debug_address%:*}" ]; then
-            usage_error "invalid debug address '$debug_address'; expected [HOST:]PORT"
-          fi
+          # The address ends up in a JVM argument, so only allow characters hosts use
+          case ${debug_address%:*} in
+            '' | *[!A-Za-z0-9._*:%[\]-]*) usage_error "invalid debug address '$debug_address'; expected [HOST:]PORT" ;;
+          esac
           ;;
         *) debug_address=localhost:$debug_address ;;
       esac
@@ -130,7 +132,7 @@ if $prepare && [ -n "$debug" ]; then
   usage_error "$debug only applies when launching, not with --prepare"
 fi
 if $prepare && [ $# -gt 0 ]; then
-  usage_error "server arguments are only accepted when launching"
+  usage_error "program arguments are only accepted when launching"
 fi
 check_quotes() {
   if ! printf '%s\n' "$2" | xargs -n1 printf '%s\n' >/dev/null 2>&1; then
@@ -147,7 +149,7 @@ if ! $no_build; then
   if command -v cygpath >/dev/null 2>&1; then
     gradle_export_dir=$(cygpath -w "$export_dir")
   fi
-  # In a subshell, so the server arguments in "$@" are kept
+  # In a subshell, so the program arguments in "$@" are kept
   (
     eval "set -- $(split_for_eval "${RUN_TASK_GRADLE_ARGS-}")"
     "$root_dir/gradlew" -p "$root_dir" --console=plain "$task" \
