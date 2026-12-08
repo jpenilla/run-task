@@ -29,7 +29,15 @@ import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.Optional
 import org.gradle.internal.logging.progress.ProgressLoggerFactory
 import org.gradle.work.DisableCachingByDefault
+import xyz.jpenilla.runtask.launch.AgentGradleRunMode
+import xyz.jpenilla.runtask.launch.LAUNCH_FORMAT
+import xyz.jpenilla.runtask.launch.LaunchFiles
+import xyz.jpenilla.runtask.launch.LaunchSpec
+import xyz.jpenilla.runtask.launch.detectAgent
+import xyz.jpenilla.runtask.launch.environmentDifference
+import xyz.jpenilla.runtask.launch.javaCommandLine
 import xyz.jpenilla.runtask.service.DownloadsAPIService
+import xyz.jpenilla.runtask.util.Constants
 import xyz.jpenilla.runtask.util.path
 import java.io.File
 import java.nio.file.Path
@@ -94,6 +102,22 @@ public abstract class AbstractRun : JavaExec() {
   @get:Inject
   protected abstract val progressLoggerFactory: ProgressLoggerFactory
 
+  /**
+   * When set, the task prepares everything needed to run, then writes launch files to
+   * this directory instead of running. Used by scripts from `generateLaunchScript`.
+   */
+  private val launchExportDirectory: Provider<String> = providerFactory.gradleProperty(Constants.Properties.EXPORT_LAUNCH)
+
+  /**
+   * The launch format expected by the script requesting a launch export.
+   */
+  private val requestedLaunchFormat: Provider<String> = providerFactory.gradleProperty(Constants.Properties.LAUNCH_FORMAT)
+
+  /**
+   * What to do when an AI coding agent runs the task through Gradle, see [AgentGradleRunMode].
+   */
+  private val agentGradleRun: Provider<String> = providerFactory.gradleProperty(Constants.Properties.AGENT_GRADLE_RUN)
+
   init {
     init0()
   }
@@ -114,7 +138,20 @@ public abstract class AbstractRun : JavaExec() {
   }
 
   override fun exec() {
+    val exportDirectory = launchExportDirectory.orNull
+    if (exportDirectory != null) {
+      checkLaunchFormat()
+    } else {
+      checkAgentGradleRun()
+    }
+
     preExec()
+
+    if (exportDirectory != null) {
+      exportLaunch(Path.of(exportDirectory))
+      return
+    }
+
     logger.lifecycle("Starting {}...", displayName.get())
     logger.lifecycle("")
     super.exec()
@@ -145,6 +182,58 @@ public abstract class AbstractRun : JavaExec() {
     }
 
     preExec(workingDir)
+  }
+
+  private fun checkAgentGradleRun() {
+    val mode = AgentGradleRunMode.parse(agentGradleRun.orNull)
+    if (mode == AgentGradleRunMode.ALLOW) {
+      return
+    }
+    val agentVariable = detectAgent(System.getenv()) ?: return
+    val message = "A launch script runs '$path' without Gradle in between, so stdin goes straight to the server, " +
+      "output is only the server's, and stopping it and its exit code work as expected.\n" +
+      "Create one with: ./gradlew ${generateLaunchScriptPath()} --task=$name"
+    if (mode == AgentGradleRunMode.DENY) {
+      error(
+        "Running '$path' through Gradle is disabled for AI agents in this project " +
+          "(${Constants.Properties.AGENT_GRADLE_RUN}=${mode.value}, agent detected through $agentVariable).\n$message"
+      )
+    }
+    logger.lifecycle("Note for AI agents: {}\n(Set {}=allow to hide this note.)\n", message.replaceFirstChar { it.lowercase() }, Constants.Properties.AGENT_GRADLE_RUN)
+  }
+
+  private fun generateLaunchScriptPath(): String = path.substringBeforeLast(':') + ":" + Constants.Tasks.GENERATE_LAUNCH_SCRIPT
+
+  private fun checkLaunchFormat() {
+    val requested = requestedLaunchFormat.orNull
+    if (requested != LAUNCH_FORMAT.toString()) {
+      error(
+        "The launch script for '$path' expects launch format ${requested ?: "<unspecified>"}, but this version of run-task " +
+          "uses format $LAUNCH_FORMAT. Regenerate the script with the '${Constants.Tasks.GENERATE_LAUNCH_SCRIPT}' task."
+      )
+    }
+  }
+
+  private fun exportLaunch(directory: Path) {
+    if (mainModule.isPresent) {
+      error("Launch export is not supported for '$path' because it runs a Java module (mainModule is set).")
+    }
+
+    val javaExecutable = javaLauncher.get().executablePath.asFile.absolutePath
+    val jvmArgs = allJvmArgs
+    val classpathFiles = classpath.files.toList()
+    val mainClass = mainClass.orNull
+    val args = (args ?: emptyList()) + argumentProviders.flatMap { it.asArguments() }
+    val commandLine = javaCommandLine(javaExecutable, jvmArgs, classpathFiles, mainClass, args)
+
+    val launch = LaunchSpec(
+      task = path,
+      workingDirectory = workingDir.absolutePath,
+      environment = environmentDifference(environment, System.getenv()),
+      commandLine = commandLine,
+    )
+    LaunchFiles.write(directory, launch)
+    logger.info("Exported launch files for '{}' to {}", path, directory)
   }
 
   /**

@@ -48,7 +48,7 @@ public abstract class RunVelocityPlugin : RunPlugin() {
 
     val runVelocity = target.tasks.register<RunVelocity>(Constants.Tasks.RUN_VELOCITY) {
       group = Constants.RUN_VELOCITY_TASK_GROUP
-      description = "Run a Velocity server for plugin testing."
+      description = "Run a Velocity proxy."
     }
     runVelocity.setupPluginJarDetection(target, runExtension)
   }

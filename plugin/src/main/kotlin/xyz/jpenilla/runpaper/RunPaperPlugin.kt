@@ -68,7 +68,7 @@ public abstract class RunPaperPlugin : RunPlugin() {
 
     val runServer = target.tasks.register<RunServer>(Constants.Tasks.RUN_SERVER) {
       group = Constants.RUN_PAPER_TASK_GROUP
-      description = "Run a Paper server for plugin testing."
+      description = "Run a Paper server."
     }
     runServer.setupPluginJarDetection(target, runExtension)
 
@@ -134,7 +134,7 @@ public abstract class RunPaperPlugin : RunPlugin() {
 
     val runTask = registerDevBundleRun(Constants.Tasks.RUN_DEV_BUNDLE_SERVER) {
       group = Constants.RUN_PAPER_TASK_GROUP
-      description = "Run a Mojang mapped Paper server for plugin testing, by integrating with paperweight."
+      description = "Run a Paper server from the paperweight-userdev dev bundle."
     }
 
     afterEvaluate {
