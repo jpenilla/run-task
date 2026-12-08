@@ -29,11 +29,9 @@ import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.Optional
 import org.gradle.internal.logging.progress.ProgressLoggerFactory
 import org.gradle.work.DisableCachingByDefault
-import xyz.jpenilla.runtask.launch.AgentGradleRunMode
 import xyz.jpenilla.runtask.launch.LAUNCH_FORMAT
 import xyz.jpenilla.runtask.launch.LaunchFiles
 import xyz.jpenilla.runtask.launch.LaunchSpec
-import xyz.jpenilla.runtask.launch.detectAgent
 import xyz.jpenilla.runtask.launch.environmentDifference
 import xyz.jpenilla.runtask.launch.javaMainArgs
 import xyz.jpenilla.runtask.service.DownloadsAPIService
@@ -120,11 +118,6 @@ public abstract class AbstractRun : JavaExec() {
   private val requestedLaunchFormat: Provider<String> = providerFactory.gradleProperty(Constants.Properties.LAUNCH_FORMAT)
 
   /**
-   * What to do when an AI coding agent runs the task through Gradle, see [AgentGradleRunMode].
-   */
-  private val agentGradleRun: Provider<String> = providerFactory.gradleProperty(Constants.Properties.AGENT_GRADLE_RUN)
-
-  /**
    * The environment the task inherited when it was created, so the launch export only carries the
    * task's own changes. Comparing against the current environment instead would revert every change
    * made since the configuration cache entry was stored.
@@ -156,13 +149,9 @@ public abstract class AbstractRun : JavaExec() {
   }
 
   override fun exec() {
-    // A launch script drives this build, so don't point agents to launch scripts from any run task in it
-    val launchScriptBuild = launchExportDirectory.isPresent
     val exportDirectory = launchExportDirectory.orNull?.takeIf { launchExportTask.orNull == path }
     if (exportDirectory != null) {
       checkLaunchFormat()
-    } else if (!launchScriptBuild) {
-      checkAgentGradleRun()
     }
 
     preExec()
@@ -203,26 +192,6 @@ public abstract class AbstractRun : JavaExec() {
 
     preExec(workingDir)
   }
-
-  private fun checkAgentGradleRun() {
-    val mode = AgentGradleRunMode.parse(agentGradleRun.orNull)
-    if (mode == AgentGradleRunMode.ALLOW) {
-      return
-    }
-    val agentVariable = detectAgent(System.getenv()) ?: return
-    val message = "A launch script prepares '$path' with Gradle, then runs it directly, so stdin goes straight to the server, " +
-      "its output isn't passed through Gradle, and stopping it and its exit code work as expected.\n" +
-      "Create one with: ./gradlew ${generateLaunchScriptPath()} --task=$name"
-    if (mode == AgentGradleRunMode.DENY) {
-      error(
-        "Running '$path' through Gradle is disabled for AI agents in this project " +
-          "(${Constants.Properties.AGENT_GRADLE_RUN}=${mode.value}, agent detected through $agentVariable).\n$message"
-      )
-    }
-    logger.lifecycle("Note for AI agents: {}\n(Set {}=allow to hide this note.)\n", message.replaceFirstChar { it.lowercase() }, Constants.Properties.AGENT_GRADLE_RUN)
-  }
-
-  private fun generateLaunchScriptPath(): String = path.substringBeforeLast(':') + ":" + Constants.Tasks.GENERATE_LAUNCH_SCRIPT
 
   private fun checkLaunchFormat() {
     val requested = requestedLaunchFormat.orNull

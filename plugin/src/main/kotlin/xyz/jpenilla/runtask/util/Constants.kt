@@ -89,7 +89,6 @@ internal object Constants {
     const val EXPORT_LAUNCH = "xyz.jpenilla.run-task.exportLaunch"
     const val EXPORT_LAUNCH_TASK = "xyz.jpenilla.run-task.exportLaunchTask"
     const val LAUNCH_FORMAT = "xyz.jpenilla.run-task.launchFormat"
-    const val AGENT_GRADLE_RUN = "xyz.jpenilla.run-task.agentGradleRun"
   }
 
   object Extensions {
