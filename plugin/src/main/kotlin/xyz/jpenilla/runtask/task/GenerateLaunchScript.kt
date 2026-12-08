@@ -29,6 +29,7 @@ import org.gradle.work.DisableCachingByDefault
 import xyz.jpenilla.runtask.launch.LAUNCH_FORMAT
 import xyz.jpenilla.runtask.launch.LaunchFiles
 import xyz.jpenilla.runtask.launch.shQuote
+import xyz.jpenilla.runtask.launch.shWord
 import xyz.jpenilla.runtask.util.Constants
 import xyz.jpenilla.runtask.util.path
 import java.nio.file.Files
@@ -125,11 +126,16 @@ public abstract class GenerateLaunchScript : DefaultTask() {
     val rootRelative = relativePath(outputDir, rootDir)
     val exportRelative = relativePath(outputDir, exportDir)
 
-    val regenerateCommand = buildString {
-      append(taskPath(Constants.Tasks.GENERATE_LAUNCH_SCRIPT))
-      append(" --task=").append(taskName)
-      if (scriptName.isPresent) append(" --name=").append(name)
-      if (scriptDirectory.isPresent) append(" --dir=").append(projectDir.relativize(outputDir).invariantSeparatorsPathString.ifEmpty { "." })
+    // Each word is shell-quoted when needed, so the command can be pasted into a shell as is
+    val regenerateCommand = buildList {
+      add(taskPath(Constants.Tasks.GENERATE_LAUNCH_SCRIPT))
+      add("--task=$taskName")
+      if (scriptName.isPresent) add("--name=$name")
+      if (scriptDirectory.isPresent) add("--dir=" + projectDir.relativize(outputDir).invariantSeparatorsPathString.ifEmpty { "." })
+    }.joinToString(" ") { shWord(it) }
+    // It's also written in a comment, which a line break would end
+    require('\n' !in regenerateCommand && '\r' !in regenerateCommand) {
+      "Launch script names and directories can't contain line breaks"
     }
 
     val text = template(
@@ -139,10 +145,11 @@ public abstract class GenerateLaunchScript : DefaultTask() {
         "@TASK_PATH_SH@" to shQuote(taskPath),
         "@FORMAT@" to LAUNCH_FORMAT.toString(),
         "@REGENERATE@" to regenerateCommand,
+        "@REGENERATE_SH@" to shQuote(regenerateCommand),
         "@ROOT_DIR_SH@" to "\"\$script_dir\"" + shSuffix(rootRelative),
         "@EXPORT_DIR_SH@" to "\"\$script_dir\"" + shSuffix(exportRelative),
         "@LAUNCH_SH@" to LaunchFiles.SHELL_SCRIPT,
-        "@ARG_FILE@" to LaunchFiles.ARG_FILE,
+        "@JVM_ARG_FILE@" to LaunchFiles.JVM_ARG_FILE,
         "@FORMAT_FILE@" to LaunchFiles.FORMAT,
         "@EXPORT_PROPERTY@" to Constants.Properties.EXPORT_LAUNCH,
         "@FORMAT_PROPERTY@" to Constants.Properties.LAUNCH_FORMAT,

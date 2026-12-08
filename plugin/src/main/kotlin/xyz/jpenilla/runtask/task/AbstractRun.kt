@@ -35,7 +35,7 @@ import xyz.jpenilla.runtask.launch.LaunchFiles
 import xyz.jpenilla.runtask.launch.LaunchSpec
 import xyz.jpenilla.runtask.launch.detectAgent
 import xyz.jpenilla.runtask.launch.environmentDifference
-import xyz.jpenilla.runtask.launch.javaCommandLine
+import xyz.jpenilla.runtask.launch.javaMainArgs
 import xyz.jpenilla.runtask.service.DownloadsAPIService
 import xyz.jpenilla.runtask.util.Constants
 import xyz.jpenilla.runtask.util.path
@@ -219,18 +219,21 @@ public abstract class AbstractRun : JavaExec() {
       error("Launch export is not supported for '$path' because it runs a Java module (mainModule is set).")
     }
 
-    val javaExecutable = javaLauncher.get().executablePath.asFile.absolutePath
+    val launcher = javaLauncher.get()
+    val javaExecutable = launcher.executablePath.asFile.absolutePath
     val jvmArgs = allJvmArgs
     val classpathFiles = classpath.files.toList()
     val mainClass = mainClass.orNull
     val args = (args ?: emptyList()) + argumentProviders.flatMap { it.asArguments() }
-    val commandLine = javaCommandLine(javaExecutable, jvmArgs, classpathFiles, mainClass, args)
 
     val launch = LaunchSpec(
       task = path,
       workingDirectory = workingDir.absolutePath,
       environment = environmentDifference(environment, System.getenv()),
-      commandLine = commandLine,
+      javaExecutable = javaExecutable,
+      javaVersion = launcher.metadata.languageVersion.asInt(),
+      jvmArgs = jvmArgs,
+      mainArgs = javaMainArgs(classpathFiles, mainClass, args),
     )
     LaunchFiles.write(directory, launch)
     logger.info("Exported launch files for '{}' to {}", path, directory)

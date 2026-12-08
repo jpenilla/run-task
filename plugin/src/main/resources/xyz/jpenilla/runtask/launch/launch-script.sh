@@ -14,6 +14,7 @@ set -e
 
 format=@FORMAT@
 task=@TASK_PATH_SH@
+regenerate=@REGENERATE_SH@
 script_name=$(basename -- "$0")
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 root_dir=@ROOT_DIR_SH@
@@ -134,7 +135,7 @@ if ! $no_build; then
     gradle_export_dir=$(cygpath -w "$export_dir")
   fi
   # shellcheck disable=SC2086 # RUN_TASK_GRADLE_ARGS is intentionally split
-  "$root_dir/gradlew" -p "$root_dir" --quiet --console=plain "$task" \
+  "$root_dir/gradlew" -p "$root_dir" --console=plain "$task" \
     "-P@EXPORT_PROPERTY@=$gradle_export_dir" \
     "-P@FORMAT_PROPERTY@=$format" \
     $RUN_TASK_GRADLE_ARGS </dev/null
@@ -149,7 +150,7 @@ if [ ! -f "$export_dir/@FORMAT_FILE@" ]; then
   exit 1
 fi
 if [ "$(cat "$export_dir/@FORMAT_FILE@")" != "$format" ]; then
-  echo "$script_name: the launch files in $export_dir use a different format than this script; run without --no-build, or regenerate this script with: ./gradlew @REGENERATE@" >&2
+  echo "$script_name: the launch files in $export_dir use a different format than this script; run without --no-build, or regenerate this script with: ./gradlew $regenerate" >&2
   exit 1
 fi
 
@@ -161,7 +162,7 @@ if [ -n "$debug" ]; then
   # java can only load the debugger agent once, so refuse rather than guess which one was meant
   jdwp_pattern='-agentlib:jdwp|-Xrunjdwp|-agentpath:[^ "]*jdwp'
   existing=
-  if grep -Eq -- "$jdwp_pattern" "$export_dir/@ARG_FILE@"; then
+  if grep -Eq -- "$jdwp_pattern" "$export_dir/@JVM_ARG_FILE@"; then
     existing="the run task's JVM arguments, from its jvmArgs or Gradle's --debug-jvm (remove it, or run without $debug)"
   elif printf '%s\n' "$jvm_args" | grep -Eq -- "$jdwp_pattern"; then
     existing="RUN_TASK_JVM_ARGS (remove it, or run without $debug)"
@@ -174,17 +175,13 @@ if [ -n "$debug" ]; then
   fi
   jvm_args="${jvm_args:+$jvm_args }-agentlib:jdwp=transport=dt_socket,server=$debug_server,suspend=$debug_suspend,address=$debug_address"
 fi
-if [ -n "$jvm_args" ]; then
-  # Gradle is done, so only the server's java reads this
-  JDK_JAVA_OPTIONS=$jvm_args
-  export JDK_JAVA_OPTIONS
-fi
 
 if $print_command; then
   if [ -n "$jvm_args" ]; then
-    echo "# Launched with JDK_JAVA_OPTIONS='$jvm_args'"
+    echo "# Launched with extra JVM arguments: $jvm_args"
   fi
   cat "$export_dir/@LAUNCH_SH@"
   exit 0
 fi
-exec /bin/sh "$export_dir/@LAUNCH_SH@" "$@"
+# The extra JVM arguments go after the run task's own, so they take precedence
+exec /bin/sh "$export_dir/@LAUNCH_SH@" "$jvm_args" "$@"
