@@ -12,7 +12,7 @@ plugins {
 }
 
 group = "xyz.jpenilla"
-version = "3.1.1-SNAPSHOT"
+version = "3.2.0-SNAPSHOT"
 description = "Gradle plugins adding run tasks for Minecraft server and proxy software"
 
 repositories {
