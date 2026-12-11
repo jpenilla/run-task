@@ -29,7 +29,13 @@ import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.Optional
 import org.gradle.internal.logging.progress.ProgressLoggerFactory
 import org.gradle.work.DisableCachingByDefault
+import xyz.jpenilla.runtask.launch.LAUNCH_FORMAT
+import xyz.jpenilla.runtask.launch.LaunchFiles
+import xyz.jpenilla.runtask.launch.LaunchSpec
+import xyz.jpenilla.runtask.launch.environmentDifference
+import xyz.jpenilla.runtask.launch.javaMainArgs
 import xyz.jpenilla.runtask.service.DownloadsAPIService
+import xyz.jpenilla.runtask.util.Constants
 import xyz.jpenilla.runtask.util.path
 import java.io.File
 import java.nio.file.Path
@@ -94,6 +100,35 @@ public abstract class AbstractRun : JavaExec() {
   @get:Inject
   protected abstract val progressLoggerFactory: ProgressLoggerFactory
 
+  /**
+   * When set, the task prepares everything needed to run, then writes launch files to
+   * this directory instead of running. Used by scripts from `generateLaunchScript`.
+   */
+  private val launchExportDirectory: Provider<String> = providerFactory.gradleProperty(Constants.Properties.EXPORT_LAUNCH)
+
+  /**
+   * The path of the task to export. Other run tasks in the same build, such as ones the
+   * exported task depends on, run as usual.
+   */
+  private val launchExportTask: Provider<String> = providerFactory.gradleProperty(Constants.Properties.EXPORT_LAUNCH_TASK)
+
+  /**
+   * The launch format expected by the script requesting a launch export.
+   */
+  private val requestedLaunchFormat: Provider<String> = providerFactory.gradleProperty(Constants.Properties.LAUNCH_FORMAT)
+
+  /**
+   * The environment the task inherited when it was created, so the launch export only carries the
+   * task's own changes. Comparing against the current environment instead would revert every change
+   * made since the configuration cache entry was stored.
+   *
+   * Only taken for launch exports: reading the environment here makes it part of the configuration
+   * cache entry, which would give plain runs a stale environment. Checking the property here also
+   * gives launch exports their own cache entries.
+   */
+  private val inheritedEnvironment: Map<String, String>? =
+    if (launchExportDirectory.isPresent) environment.mapValues { it.value.toString() } else null
+
   init {
     init0()
   }
@@ -114,7 +149,18 @@ public abstract class AbstractRun : JavaExec() {
   }
 
   override fun exec() {
+    val exportDirectory = launchExportDirectory.orNull?.takeIf { launchExportTask.orNull == path }
+    if (exportDirectory != null) {
+      checkLaunchFormat()
+    }
+
     preExec()
+
+    if (exportDirectory != null) {
+      exportLaunch(Path.of(exportDirectory))
+      return
+    }
+
     logger.lifecycle("Starting {}...", displayName.get())
     logger.lifecycle("")
     super.exec()
@@ -145,6 +191,41 @@ public abstract class AbstractRun : JavaExec() {
     }
 
     preExec(workingDir)
+  }
+
+  private fun checkLaunchFormat() {
+    val requested = requestedLaunchFormat.orNull
+    if (requested != LAUNCH_FORMAT.toString()) {
+      error(
+        "The launch script for '$path' expects launch format ${requested ?: "<unspecified>"}, but this version of run-task " +
+          "uses format $LAUNCH_FORMAT. Regenerate the script with the '${Constants.Tasks.GENERATE_LAUNCH_SCRIPT}' task."
+      )
+    }
+  }
+
+  private fun exportLaunch(directory: Path) {
+    if (mainModule.isPresent) {
+      error("Launch export is not supported for '$path' because it runs a Java module (mainModule is set).")
+    }
+
+    val launcher = javaLauncher.get()
+    val javaExecutable = launcher.executablePath.asFile.absolutePath
+    val jvmArgs = allJvmArgs
+    val classpathFiles = classpath.files.toList()
+    val mainClass = mainClass.orNull
+    val args = (args ?: emptyList()) + argumentProviders.flatMap { it.asArguments() }
+
+    val launch = LaunchSpec(
+      task = path,
+      workingDirectory = workingDir.absolutePath,
+      environment = environmentDifference(environment, checkNotNull(inheritedEnvironment) { "No inherited environment for launch export" }),
+      javaExecutable = javaExecutable,
+      javaVersion = launcher.metadata.languageVersion.asInt(),
+      jvmArgs = jvmArgs,
+      mainArgs = javaMainArgs(classpathFiles, mainClass, args),
+    )
+    LaunchFiles.write(directory, launch)
+    logger.info("Exported launch files for '{}' to {}", path, directory)
   }
 
   /**

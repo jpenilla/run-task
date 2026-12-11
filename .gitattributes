@@ -4,3 +4,7 @@
 # These are explicitly windows files and should use crlf
 *.bat           text eol=crlf
 
+
+# Shell scripts must use lf, including the launch script template
+*.sh            text eol=lf
+/gradlew        text eol=lf

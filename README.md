@@ -1,92 +1,40 @@
-# Run <Paper|Velocity|Waterfall>
+# Run Task Gradle Plugins
 
-[![build](https://img.shields.io/github/actions/workflow/status/jpenilla/run-task/build.yml?branch=master)](https://github.com/jpenilla/run-task/actions) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![build](https://img.shields.io/github/actions/workflow/status/jpenilla/run-task/build.yml?branch=master)](https://github.com/jpenilla/run-task/actions)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![latest release](https://img.shields.io/gradle-plugin-portal/v/xyz.jpenilla.run-paper?label=latest%20release)](https://plugins.gradle.org/search?term=xyz.jpenilla.run-)
 
-This repository houses a suite of plugins which add tasks to automatically download and run Minecraft server/proxy
-software along with your plugin built by Gradle. This provides a streamlined method of integration testing plugins.
+Gradle plugins for downloading, configuring, and running Minecraft servers and proxies.
 
-<details>
-<summary>Run Paper</summary>
+## Run tasks
 
-[![latest release](https://img.shields.io/gradle-plugin-portal/v/xyz.jpenilla.run-paper)](https://plugins.gradle.org/plugin/xyz.jpenilla.run-paper)
+A run task sets up a server or proxy with a set of plugins and runs it in its own directory. By default, the server
+comes from PaperMC's downloads API, and plugins can be downloaded from Modrinth, Hangar, GitHub Releases, or a URL. The
+server and plugins are ordinary Gradle file inputs, though, so they can also come from your build, a dependency
+configuration, or anywhere else Gradle can get files. Use run tasks to test what you're developing, or to set up and run
+servers in general.
 
-### Basic Usage
+run-task is built the way Gradle intends. Run tasks are regular
+[`JavaExec`](https://docs.gradle.org/current/dsl/org.gradle.api.tasks.JavaExec.html) tasks, so JVM arguments, system
+properties, and debugging work as usual, and the configuration cache and Java toolchains are supported. The defaults
+cover the common cases, but you can change any of them or build on top of them.
 
-In `build.gradle.kts`:
+## Platform plugins
 
-```kotlin
-plugins {
-  // Apply the plugin
-  id("xyz.jpenilla.run-paper") version "VERSION"
-}
+Each platform has its own plugin. It provides the platform's run task type, which knows how that platform loads plugins,
+and registers a default run task with your project's plugin already added:
 
-tasks {
-  runServer {
-    // Configure the Minecraft version for our task.
-    // This is the only required configuration besides applying the plugin.
-    // Your plugin's jar (or shadowJar if present) will be used automatically.
-    minecraftVersion("1.21.8")
-  }
-}
-```
+| Platform | Plugin | Task type | Default task |
+|----------|--------|-----------|--------------|
+| Paper, Folia | `xyz.jpenilla.run-paper` | `RunServer` | `runServer`, `runFolia` (if enabled) |
+| Velocity | `xyz.jpenilla.run-velocity` | `RunVelocity` | `runVelocity` |
+| Waterfall | `xyz.jpenilla.run-waterfall` | `RunWaterfall` | `runWaterfall` |
 
-You can now run a Paper server simply by invoking the `runServer` task!
-</details>
+These are the platforms run-task supports out of the box, and their task types are a good starting point for others,
+like forks.
 
-<details>
-<summary>Run Velocity</summary>
+## Get started
 
-[![latest release](https://img.shields.io/gradle-plugin-portal/v/xyz.jpenilla.run-velocity)](https://plugins.gradle.org/plugin/xyz.jpenilla.run-velocity)
-
-### Basic Usage
-
-In `build.gradle.kts`:
-
-```kotlin
-plugins {
-  // Apply the plugin
-  id("xyz.jpenilla.run-velocity") version "VERSION"
-}
-
-tasks {
-  runVelocity {
-    // Configure the Velocity version for our task.
-    // This is the only required configuration besides applying the plugin.
-    // Your plugin's jar (or shadowJar if present) will be used automatically.
-    velocityVersion("3.4.0-SNAPSHOT")
-  }
-}
-```
-
-You can now run a Velocity proxy simply by invoking the `runVelocity` task!
-</details>
-
-<details>
-<summary>Run Waterfall</summary>
-
-[![latest release](https://img.shields.io/gradle-plugin-portal/v/xyz.jpenilla.run-waterfall)](https://plugins.gradle.org/plugin/xyz.jpenilla.run-waterfall)
-
-### Basic Usage
-
-In `build.gradle.kts`:
-
-```kotlin
-plugins {
-  // Apply the plugin
-  id("xyz.jpenilla.run-waterfall") version "VERSION"
-}
-
-tasks {
-  runWaterfall {
-    // Configure the Waterfall version for our task.
-    // This is the only required configuration besides applying the plugin.
-    // Your plugin's jar (or shadowJar if present) will be used automatically.
-    waterfallVersion("1.21")
-  }
-}
-```
-
-You can now run a Waterfall proxy simply by invoking the `runWaterfall` task!
-</details>
-
-Check out [the wiki](https://github.com/jpenilla/run-task/wiki) for more detailed usage information.
+Head to the [wiki](https://github.com/jpenilla/run-task/wiki) to
+[get started](https://github.com/jpenilla/run-task/wiki/Getting-Started), and for guides to plugin downloads, launch
+scripts, debugging, and more.

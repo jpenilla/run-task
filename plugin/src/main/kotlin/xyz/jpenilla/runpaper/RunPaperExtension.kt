@@ -81,7 +81,7 @@ public abstract class RunPaperExtension(project: Project) : RunExtension(project
       }
       return project.tasks.maybeRegister(Constants.Tasks.RUN_FOLIA) {
         group = Constants.RUN_PAPER_TASK_GROUP
-        description = "Run a Folia server for plugin testing."
+        description = "Run a Folia server."
         displayName.set("Folia")
         downloadsApiService.convention(DownloadsAPIService.folia(project))
         pluginDownloadService.convention(PluginDownloadService.paper(project))

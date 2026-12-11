@@ -9,32 +9,32 @@ plugins {
 
 java {
   toolchain {
-    languageVersion = JavaLanguageVersion.of(21)
+    languageVersion = JavaLanguageVersion.of(25)
   }
 }
 
 runPaper.folia.registerTask()
 
 val paperPlugins = runPaper.downloadPluginsSpec {
-  modrinth("carbon", "2ptKcv94")
-  github("jpenilla", "MiniMOTD", "v2.1.8", "minimotd-bukkit-2.1.8.jar")
-  hangar("squaremap", "1.3.8")
-  url("https://download.luckperms.net/1605/bukkit/loader/LuckPerms-Bukkit-5.5.16.jar")
+  modrinth("minimotd", "Ch5nDFAs")
+  github("Hexaoxide", "Carbon", "v3.0.0-beta.39", "carbonchat-paper-3.0.0-beta.39.jar")
+  hangar("squaremap", "1.4.4")
+  modrinth("luckperms", "b0mk8uS6")
 }
 
 tasks {
   withType<RunServer> {
-    minecraftVersion("1.21.10")
+    minecraftVersion("26.3")
     runDirectory.set(layout.projectDirectory.dir("runServer"))
     downloadPlugins.from(paperPlugins)
   }
   runVelocity {
-    version("3.4.0-SNAPSHOT")
+    version("4.3.2-SNAPSHOT")
     runDirectory.set(layout.projectDirectory.dir("runVelocity"))
     downloadPlugins {
-      modrinth("minimotd", "4ceIMQUi")
-      hangar("Carbon", "3.0.0-beta.32")
-      url("https://download.luckperms.net/1605/velocity/LuckPerms-Velocity-5.5.16.jar")
+      modrinth("minimotd", "B4VwaP78")
+      url("https://github.com/Hexaoxide/Carbon/releases/download/v3.0.0-beta.39/carbonchat-velocity-3.0.0-beta.39.jar")
+      modrinth("luckperms", "tamnmXad")
     }
   }
   runWaterfall {

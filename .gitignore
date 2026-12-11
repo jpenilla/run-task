@@ -6,6 +6,6 @@ build
 
 /.idea/
 
-tester/run**
+tester/run**/
 
 .kotlin/

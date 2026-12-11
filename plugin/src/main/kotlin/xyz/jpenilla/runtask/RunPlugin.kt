@@ -28,6 +28,7 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.withType
 import xyz.jpenilla.runtask.task.AbstractRun
+import xyz.jpenilla.runtask.task.GenerateLaunchScript
 import xyz.jpenilla.runtask.task.RunWithPlugins
 import xyz.jpenilla.runtask.util.Constants
 import xyz.jpenilla.runtask.util.findJavaLauncher
@@ -37,6 +38,7 @@ import xyz.jpenilla.runtask.util.sharedCaches
 public abstract class RunPlugin : Plugin<Project> {
   override fun apply(target: Project) {
     target.registerSharedCleanTasks()
+    target.registerGenerateLaunchScriptTask()
     javaLauncherConvention(target)
   }
 
@@ -70,6 +72,18 @@ public abstract class RunPlugin : Plugin<Project> {
     }
   }
 
+  private fun Project.registerGenerateLaunchScriptTask() {
+    tasks.maybeRegister<GenerateLaunchScript>(Constants.Tasks.GENERATE_LAUNCH_SCRIPT) {
+      group = Constants.SHARED_TASK_GROUP
+      description = "Generate scripts that run a run task without Gradle in between. Usage: --task=<run task> [--name=<script name>] [--dir=<directory>]"
+      projectPath.set(project.path)
+      projectDirectory.set(layout.projectDirectory)
+      buildDirectory.set(layout.buildDirectory)
+      rootDirectory.set(project.rootDir)
+      runTaskNames.set(providers.provider { tasks.withType(AbstractRun::class.java).names })
+    }
+  }
+
   private fun Project.registerSharedCleanTasks() {
     tasks.maybeRegister<Delete>(Constants.Tasks.CLEAN_USER_SERVICES_CACHE) {
       group = Constants.SHARED_TASK_GROUP
@@ -78,7 +92,7 @@ public abstract class RunPlugin : Plugin<Project> {
     }
     tasks.maybeRegister<Delete>(Constants.Tasks.CLEAN_ALL_CACHES) {
       group = Constants.SHARED_TASK_GROUP
-      description = "Deleted all jars that run-task plugins have cached locally. Includes plugins and server/proxy jars."
+      description = "Delete all jars that run-task plugins have cached locally, including plugins and server and proxy jars."
       delete(sharedCaches.resolve(Constants.RUN_PATH))
     }
   }

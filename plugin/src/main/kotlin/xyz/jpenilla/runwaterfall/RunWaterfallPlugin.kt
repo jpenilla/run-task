@@ -48,7 +48,7 @@ public abstract class RunWaterfallPlugin : RunPlugin() {
 
     val runWaterfall = target.tasks.register<RunWaterfall>(Constants.Tasks.RUN_WATERFALL) {
       group = Constants.RUN_WATERFALL_TASK_GROUP
-      description = "Run a Waterfall server for plugin testing."
+      description = "Run a Waterfall proxy."
     }
     runWaterfall.setupPluginJarDetection(target, runExtension)
   }
