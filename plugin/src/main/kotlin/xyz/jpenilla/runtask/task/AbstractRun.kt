@@ -141,7 +141,7 @@ public abstract class AbstractRun : JavaExec() {
     systemProperty("file.encoding", "UTF-8") // Prevent garbled terminal output on non-UTF-8 system locales
     if (providerFactory.systemProperty("idea.active").map { it.toBoolean() }.getOrElse(false)) {
       // HACK: IntelliJ's run console supports colors, but the IDE doesn't set TERM or COLORTERM to advertise it.
-      // Remove this once IntelliJ does.
+      // Remove this once IntelliJ does: https://youtrack.jetbrains.com/issue/IDEA-397168
       systemProperty("net.kyori.ansi.colorLevel", "truecolor")
     }
     init()
