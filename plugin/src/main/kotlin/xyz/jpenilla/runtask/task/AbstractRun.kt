@@ -139,6 +139,11 @@ public abstract class AbstractRun : JavaExec() {
     systemProperty("net.kyori.adventure.text.warnWhenLegacyFormattingDetected", true)
     systemProperty("xyz.jpenilla.run-task", true)
     systemProperty("file.encoding", "UTF-8") // Prevent garbled terminal output on non-UTF-8 system locales
+    if (providerFactory.systemProperty("idea.active").map { it.toBoolean() }.getOrElse(false)) {
+      // HACK: IntelliJ's run console supports colors, but the IDE doesn't set TERM or COLORTERM to advertise it.
+      // Remove this once IntelliJ does.
+      systemProperty("net.kyori.ansi.colorLevel", "truecolor")
+    }
     init()
   }
 
