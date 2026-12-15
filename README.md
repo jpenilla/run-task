@@ -38,3 +38,13 @@ like forks.
 Head to the [wiki](https://github.com/jpenilla/run-task/wiki) to
 [get started](https://github.com/jpenilla/run-task/wiki/Getting-Started), and for guides to plugin downloads, launch
 scripts, debugging, and more.
+
+### Server jars that do not recognize `--nogui`
+
+For a Paper or custom server jar that rejects this argument, override the Run Paper task's default:
+
+```kotlin
+tasks.runServer {
+  noGui.set(false)
+}
+```
