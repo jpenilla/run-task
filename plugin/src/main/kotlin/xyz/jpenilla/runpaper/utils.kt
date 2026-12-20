@@ -34,3 +34,6 @@ internal fun String.minecraftVersionIsSameOrNewerThan(vararg other: Int): Boolea
   // version is same
   return true
 }
+
+internal fun shouldPassNoGui(minecraftVersion: String, configured: Boolean?): Boolean =
+  configured ?: minecraftVersion.minecraftVersionIsSameOrNewerThan(1, 15)

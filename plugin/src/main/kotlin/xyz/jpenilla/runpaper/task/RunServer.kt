@@ -23,6 +23,7 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Optional
 import org.gradle.work.DisableCachingByDefault
 import xyz.jpenilla.runpaper.minecraftVersionIsSameOrNewerThan
+import xyz.jpenilla.runpaper.shouldPassNoGui
 import xyz.jpenilla.runtask.pluginsapi.PluginDownloadService
 import xyz.jpenilla.runtask.service.DownloadsAPIService
 import xyz.jpenilla.runtask.task.RunWithPlugins
@@ -54,6 +55,14 @@ public abstract class RunServer : RunWithPlugins() {
   @get:Input
   public abstract val legacyPluginLoading: Property<Boolean>
 
+  /**
+   * Whether to pass `--nogui` to the server. Set to false for server jars that reject this option.
+   * If unspecified, the task uses its existing Minecraft version-based default.
+   */
+  @get:Optional
+  @get:Input
+  public abstract val noGui: Property<Boolean>
+
   override fun init() {
     super.init()
 
@@ -73,7 +82,7 @@ public abstract class RunServer : RunWithPlugins() {
     }
 
     // Disable gui if applicable
-    if (version.get().minecraftVersionIsSameOrNewerThan(1, 15)) {
+    if (shouldPassNoGui(version.get(), noGui.orNull)) {
       args("--nogui")
     }
 
