@@ -18,12 +18,25 @@ set "_rt_regenerate=:tester:generateLaunchScript --task=runWaterfall"
 set "_rt_root=..\"
 set "_rt_export=build\run-task\launch\runWaterfall\"
 set "_rt_name=%~nx0"
+set "_rt_self=%~f0"
+set "_rt_findstr=%SystemRoot%\System32\findstr.exe"
 for %%i in ("%~dp0%_rt_root%.") do set "_rt_root=%%~fi"
 for %%i in ("%~dp0%_rt_export%.") do set "_rt_export=%%~fi"
 @rem Options are read from the whole command line, because cmd also splits %%1, %%2, ... at '='
 set _rt_args=%*
 set _rt_dq="
 setlocal EnableDelayedExpansion
+
+@rem cmd doesn't reliably find labels in files with LF line endings. In findstr, $ only matches before a CR.
+"!_rt_findstr!" /r /c:"^@echo off$" "!_rt_self!" >nul || (
+  echo !_rt_name!: this file has LF line endings, but cmd needs CRLF. Add '*.bat text eol=crlf' to .gitattributes, then regenerate it with: gradlew.bat !_rt_regenerate!>&2
+  exit /b 1
+)
+
+@rem Explorer runs batch files with 'cmd /c ""PATH" "'. The window closes when the script ends, so pause first.
+set "_rt_pause="
+set "_rt_rest=!CMDCMDLINE:"=:!"
+if "!_rt_rest:~-3!"==": :" for /f "delims=" %%i in ("!_rt_self!") do if not "!_rt_rest:::%%i: :=!"=="!_rt_rest!" set "_rt_pause=1"
 
 set "_rt_code=0"
 set "_rt_prepare="
@@ -137,6 +150,11 @@ call :check_quotes RUN_TASK_GRADLE_ARGS
 if defined _rt_error goto usage_error
 
 if defined _rt_no_build goto check_launch_files
+if not exist "!_rt_root!\gradlew.bat" (
+  echo !_rt_name!: no gradlew.bat in !_rt_root!; run the script from where it was generated, not through a symbolic link or a copy>&2
+  set "_rt_code=1"
+  goto end
+)
 if exist "!_rt_export!\format" del "!_rt_export!\format"
 setlocal DisableDelayedExpansion
 set "_run_task_root=%_rt_root%"
@@ -145,9 +163,12 @@ set "_run_task_path=%_rt_task%"
 @rem Gradle sees this script's environment, so only leave variables that are the same for every launch.
 @rem Otherwise different options would need their own configuration cache entries.
 for /f "delims==" %%i in ('set _rt_') do set "%%i="
+@rem A variable with this name would hide the exit code
+set "ERRORLEVEL="
+@rem The root ends in \. because it can be a drive root, whose backslash would escape the quote.
 @rem call expands variables a second time, and doubles carets before that. With percent signs doubled, values
 @rem are only inserted by the second expansion, so percent signs and carets in them are kept.
-call "%%_run_task_root%%\gradlew.bat" -p "%%_run_task_root%%" --console=plain "%%_run_task_path%%" "-Pxyz.jpenilla.run-task.exportLaunch=%%_run_task_export%%" "-Pxyz.jpenilla.run-task.exportLaunchTask=%%_run_task_path%%" "-Pxyz.jpenilla.run-task.launchFormat=1" %%RUN_TASK_GRADLE_ARGS%% <nul
+call "%%_run_task_root%%\gradlew.bat" -p "%%_run_task_root%%\." --console=plain "%%_run_task_path%%" "-Pxyz.jpenilla.run-task.exportLaunch=%%_run_task_export%%" "-Pxyz.jpenilla.run-task.exportLaunchTask=%%_run_task_path%%" "-Pxyz.jpenilla.run-task.launchFormat=1" %%RUN_TASK_GRADLE_ARGS%% <nul & call :keep_code
 endlocal & set "_rt_code=%ERRORLEVEL%"
 if not "!_rt_code!"=="0" goto end
 
@@ -180,7 +201,7 @@ set "_rt_jvm_args=!RUN_TASK_JVM_ARGS!"
 if not defined _rt_debug goto launch
 @rem java can only load the debugger agent once, so refuse rather than guess which one was meant
 set "_rt_existing="
-findstr /r /c:"-agentlib:jdwp" /c:"-Xrunjdwp" /c:"-agentpath:.*jdwp" "!_rt_export!\jvm.args" >nul
+"!_rt_findstr!" /r /c:"-agentlib:jdwp" /c:"-Xrunjdwp" /c:"-agentpath:.*jdwp" "!_rt_export!\jvm.args" >nul
 if not errorlevel 1 set "_rt_existing=the run task's JVM arguments, from its jvmArgs or Gradle's --debug-jvm (remove it, or run without !_rt_debug!)"
 call :check_debugger RUN_TASK_JVM_ARGS remove
 call :check_debugger JAVA_TOOL_OPTIONS unset
@@ -192,8 +213,13 @@ if defined _rt_existing (
 set "_rt_jvm_args=!_rt_jvm_args! -agentlib:jdwp=transport=dt_socket,server=!_rt_debug_server!,suspend=!_rt_debug_suspend!,address=!_rt_debug_address!"
 
 :launch
-@rem Without call, control doesn't return here. The launch file reads _rt_jvm_args and _rt_args.
+@rem Without call, control doesn't return here. The launch file reads _rt_jvm_args, _rt_args, and _rt_pause.
 "!_rt_export!\launch.bat"
+
+@rem Following a program with a call keeps cmd from asking "Terminate batch job (Y/N)?" after Ctrl+C
+:keep_code
+"%COMSPEC%" /d /c exit %ERRORLEVEL%
+goto :eof
 
 :check_quotes
 if not defined %1 exit /b
@@ -212,7 +238,8 @@ exit /b
 :check_debugger
 if defined _rt_existing exit /b
 if not defined %1 exit /b
-set %1 | findstr /r /c:"-agentlib:jdwp" /c:"-Xrunjdwp" /c:"-agentpath:.*jdwp" >nul
+@rem set lists every variable that starts with the name
+set %1 | "!_rt_findstr!" /b /i /c:"%1=" | "!_rt_findstr!" /r /c:"-agentlib:jdwp" /c:"-Xrunjdwp" /c:"-agentpath:.*jdwp" >nul
 if not errorlevel 1 set "_rt_existing=%1 (%2 it, or run without !_rt_debug!)"
 exit /b
 
@@ -249,5 +276,6 @@ echo Try '!_rt_name! --help'.>&2
 set "_rt_code=2"
 
 :end
+if defined _rt_pause pause
 @rem Like gradlew.bat, set the exit code with a command, so operators such as || work with it
 "%COMSPEC%" /d /c exit !_rt_code!

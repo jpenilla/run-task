@@ -241,9 +241,9 @@ class LaunchExportTest {
     // Quotes in the value end and start quoting
     assertEquals("set \"A=x\"y^&z\"&\"\n", batchAssignments(listOf("A" to "x\"y&z\"&")))
     // UTF-8 is only switched to when needed
-    assertTrue("chcp 65001" in batchAssignments(listOf("A" to "ünïcödé")))
+    assertTrue(" 65001 >nul" in batchAssignments(listOf("A" to "ünïcödé")))
     assertTrue(isBatchAssignable("A", "x"))
-    assertFalse(isBatchAssignable("A", "x\ny"))
+    assertTrue(isBatchAssignable("A", "x\ny"))
     assertFalse(isBatchAssignable("A", "x".repeat(8191)))
   }
 
@@ -270,7 +270,7 @@ class LaunchExportTest {
     assumeTrue(isWindows)
     val dir = temp.resolve("sp ace & 100% !x! ^ü").createDirectories()
     val env = LaunchSpec.Environment(
-      mapOf("RT_SET" to "a 'b' \"c&d\" e&f|g<h>^ %PATH% 100% !x! ünï", "RT_ODD(x86)" to "odd"),
+      mapOf("RT_SET" to "a 'b' \"c&d\" e&f|g<h>^ %PATH% 100% !x! ünï", "RT_ODD(x86)" to "odd", "RT_LINES" to "a\nb & \"c\nd&\"\r\n%PATH% !x! ^", "RT_EMPTY" to ""),
       listOf("RT_REMOVE", "RT_MISSING"),
     )
     val jvmArgs = listOf("-Dtask=a b&c %PATH% !x! ^ \"q\"")
@@ -297,6 +297,8 @@ class LaunchExportTest {
     assertEquals("task=a b&c %PATH% !x! ^ \"q\"", lines[1])
     assertEquals("extra=x & y ! ^ %PATH%", lines[2])
     assertEquals("dir=$dir", lines[3])
+    assertTrue("RT_LINES=" + env.set["RT_LINES"]!!.replace("\n", "<LF>").replace("\r", "<CR>") in lines, lines.toString())
+    assertTrue("Not setting RT_EMPTY," in console, console)
     assertTrue("RT_SET=" + env.set["RT_SET"] in lines, lines.toString())
     assertTrue("RT_ODD(x86)=odd" in lines)
     assertTrue("RT_KEEP=kept" in lines)
@@ -306,7 +308,7 @@ class LaunchExportTest {
   @Test
   fun batchLauncherFailsForUnsupportedValues(@TempDir dir: Path) {
     assumeTrue(isWindows)
-    val env = LaunchSpec.Environment(mapOf("A" to "x\ny"), emptyList())
+    val env = LaunchSpec.Environment(mapOf("A" to "x".repeat(9000)), emptyList())
     LaunchFiles.write(dir, launch(javaExecutable = "C:\\jdk\\bin\\java.exe", environment = env), windows = true)
     val process = ProcessBuilder("cmd.exe", "/d", "/c", LaunchFiles.BATCH_SCRIPT).directory(dir.toFile()).redirectErrorStream(true).start()
     val output = process.inputStream.bufferedReader().readText()
@@ -324,7 +326,7 @@ class LaunchExportTest {
         "task=" + System.getProperty("task"),
         "extra=" + System.getProperty("extra"),
         "dir=" + System.getProperty("user.dir"),
-      ) + System.getenv().map { "${it.key}=${it.value}" }
+      ) + System.getenv().map { "${it.key}=${it.value.replace("\n", "<LF>").replace("\r", "<CR>")}" }
       Path.of(System.getProperty("print.to")).writeText(lines.joinToString("\n"))
       exitProcess(System.getProperty("print.exit").toInt())
     }

@@ -154,10 +154,14 @@ internal object LaunchFiles {
    *
    * It takes its input from variables, since passing arguments to another batch file would have cmd
    * interpret them again: `_rt_jvm_args` has the extra JVM arguments and `_rt_args` the program
-   * arguments, both as they'd be written on a command line. All variables starting with `_rt_` are
-   * cleared before starting java, so they aren't part of its environment.
+   * arguments, both as they'd be written on a command line. `_rt_pause` is set to wait for a key
+   * at the end. All variables starting with `_rt_` are cleared before starting java, so they aren't
+   * part of its environment.
    *
-   * java has to be the last command, so its exit code is the script's.
+   * The end is modeled after `gradlew.bat`: following java with a `call` keeps cmd from asking
+   * "Terminate batch job (Y/N)?" after Ctrl+C, and setting the exit code with a command makes
+   * operators such as `||` work with the script. The `goto` means that nothing else is read from
+   * the file at its old position, in case it was rewritten while java was running.
    */
   internal fun batchScript(launch: LaunchSpec, argFiles: ArgFiles): String = buildString {
     val environment = launch.environment
@@ -177,20 +181,38 @@ internal object LaunchFiles {
       append("setlocal DisableDelayedExpansion\n")
       append(batchAssignments(listOf("_rt_task" to launch.task.oneLine())))
       append("setlocal EnableDelayedExpansion\n")
-      append("echo Can't launch '!_rt_task!' from a batch file, because an environment variable or path it uses has a line break or is too long. Use a shell script from Git Bash instead.>&2\n")
+      append("echo Can't launch '!_rt_task!' from a batch file, because an environment variable or path it uses is too long for one. Use a shell script from Git Bash instead.>&2\n")
       append("\"%COMSPEC%\" /d /c exit 1\n")
     } else {
       append("setlocal EnableExtensions DisableDelayedExpansion\n")
       append(batchAssignments(assignments))
-      append("cd /d \"%_rt_dir%\" || exit /b 1\n")
+      val empty = environment.set.filterValues { it.isEmpty() }.keys
+      if (empty.isNotEmpty()) {
+        append(batchAssignments(listOf("_rt_empty" to empty.joinToString())))
+      }
+      // cmd can't use a network path as its directory, but pushd maps it to a drive letter until popd
+      val network = launch.workingDirectory.startsWith("\\\\")
+      append(if (network) "pushd" else "cd /d").append(" \"%_rt_dir%\" || goto :exit\n")
       append("setlocal EnableDelayedExpansion\n")
+      if (empty.isNotEmpty()) {
+        append("echo Not setting !_rt_empty!, because batch files can't set empty environment variables.>&2\n")
+      }
       append("set _rt_command=\"!_rt_java!\" \"@!_rt_jvm_file!\" !_rt_jvm_args! \"@!_rt_main_file!\" !_rt_args!\n")
       // cmd doesn't interpret the value of a for variable, and it outlives the variables cleared here
-      append("for /f \"delims=\" %%c in (\"!_rt_command!\") do (\n")
+      append("for /f \"delims=\" %%c in (\"!_rt_command!\") do for /f %%p in (\"0!_rt_pause!\") do (\n")
       append("  endlocal\n")
       append("  for /f \"delims==\" %%v in ('set _rt_') do set \"%%v=\"\n")
-      append("  %%c\n")
+      append("  set \"ERRORLEVEL=\"\n")
+      append("  %%c & call :exit %%p & goto exit_code\n")
       append(")\n")
+      append(":exit\n")
+      append("set \"_rt_code=%ERRORLEVEL%\"\n")
+      if (network) {
+        append("popd\n")
+      }
+      append("if \"%1\"==\"01\" if not \"%_rt_code%\"==\"130\" pause\n")
+      append(":exit_code\n")
+      append("\"%COMSPEC%\" /d /c exit %_rt_code%\n")
     }
   }.replace("\n", "\r\n")
 
@@ -274,10 +296,10 @@ internal fun batchWord(value: String): String = if (value.isNotEmpty() && value.
 internal fun batchPercent(value: String): String = value.replace("%", "%%")
 
 /**
- * Whether [batchAssignments] can represent a variable. A batch file line can't contain line breaks,
- * and is limited to 8191 characters.
+ * Whether [batchAssignments] can represent a variable. cmd limits lines and variables to 8191 characters:
+ * https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/command-line-string-limitation
  */
-internal fun isBatchAssignable(name: String, value: String): Boolean = (name + value).none { it == '\n' || it == '\r' } && batchAssignment(name, value).length <= 8191
+internal fun isBatchAssignable(name: String, value: String): Boolean = batchAssignment(name, value).length <= 8191
 
 /**
  * Renders `set` commands for a batch file. Delayed expansion must be disabled where they run.
@@ -285,23 +307,42 @@ internal fun isBatchAssignable(name: String, value: String): Boolean = (name + v
  * cmd reads batch files in the console's code page, so when needed it's switched to UTF-8 for
  * these commands. It's restored after, since programs also use it for their output.
  *
+ * Line breaks in values are inserted through `for` variables, which cmd doesn't interpret.
+ *
  * An empty value removes the variable, as cmd can't set empty ones.
  */
 internal fun batchAssignments(variables: List<Pair<String, String>>): String = buildString {
   val commands = variables.map { (name, value) -> batchAssignment(name, value) }
   val utf8 = commands.any { command -> command.any { it.code >= 128 } }
   if (utf8) {
-    // The message is localized, but the number always follows the colon. Some languages end it with a period.
-    append("for /f \"tokens=2 delims=:.\" %%i in ('chcp') do set /a \"_rt_code_page=%%i\"\n")
-    append("chcp 65001 >nul\n")
+    // The message is localized, but the number is always the last word. Some languages end it with a period.
+    append("for /f \"tokens=*\" %%i in ('\"%SystemRoot%\\System32\\chcp.com\"') do for %%j in (%%i) do set \"_rt_code_page=%%~nj\"\n")
+    append("\"%SystemRoot%\\System32\\chcp.com\" 65001 >nul\n")
   }
-  for (command in commands) {
+  val (multiline, simple) = commands.partition { BATCH_LF in it || BATCH_CR in it }
+  for (command in simple) {
     append(command).append('\n')
+  }
+  if (multiline.isNotEmpty()) {
+    // An escaped line feed, and the carriage return that copy prints to show its progress
+    append("set _rt_lf=^\n\n\n")
+    append("for /f %%i in ('copy /z \"%~f0\" nul') do set \"_rt_cr=%%i\"\n")
+    append("setlocal EnableDelayedExpansion\n")
+    append("for %%# in (\"!_rt_lf!\") do for %%/ in (\"!_rt_cr!\") do (\n")
+    append("  endlocal\n")
+    for (command in multiline) {
+      append("  ").append(command).append('\n')
+    }
+    append(")\n")
   }
   if (utf8) {
     append("\"%SystemRoot%\\System32\\chcp.com\" %_rt_code_page% >nul\n")
   }
 }
+
+// Neither character is a modifier like the n in %%~nx, so any text can follow
+private const val BATCH_LF = "%%~#"
+private const val BATCH_CR = "%%~/"
 
 private fun batchAssignment(name: String, value: String): String = buildString {
   append("set \"")
@@ -313,7 +354,11 @@ private fun batchAssignment(name: String, value: String): String = buildString {
     } else if (!quoted && c in "&|<>^()") {
       append('^')
     }
-    append(c)
+    when (c) {
+      '\n' -> append(BATCH_LF)
+      '\r' -> append(BATCH_CR)
+      else -> append(c)
+    }
   }
   append('"')
 }
