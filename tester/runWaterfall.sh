@@ -143,6 +143,10 @@ check_quotes RUN_TASK_JVM_ARGS "${RUN_TASK_JVM_ARGS-}"
 check_quotes RUN_TASK_GRADLE_ARGS "${RUN_TASK_GRADLE_ARGS-}"
 
 if ! $no_build; then
+  if [ ! -f "$root_dir/gradlew" ]; then
+    echo "$script_name: no gradlew in $root_dir; launch scripts need the Gradle wrapper, and only work from where they were generated, not through a copy" >&2
+    exit 1
+  fi
   rm -f "$export_dir/format"
   # Gradle runs as a Windows program under Git Bash/Cygwin, so give it a Windows path
   gradle_export_dir=$export_dir

@@ -147,7 +147,7 @@ if defined _rt_error goto usage_error
 
 if defined _rt_no_build goto check_launch_files
 if not exist "!_rt_root!\gradlew.bat" (
-  echo !_rt_name!: no gradlew.bat in !_rt_root!; run the script from where it was generated, not through a symbolic link or a copy>&2
+  echo !_rt_name!: no gradlew.bat in !_rt_root!; launch scripts need the Gradle wrapper, and only work from where they were generated, not through a symbolic link or a copy>&2
   set "_rt_code=1"
   goto end
 )

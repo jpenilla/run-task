@@ -42,7 +42,6 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.isDirectory
-import kotlin.io.path.isRegularFile
 import kotlin.io.path.writeText
 
 /**
@@ -120,10 +119,6 @@ public abstract class GenerateLaunchScript : DefaultTask() {
     val rootDir = rootDirectory.path.toAbsolutePath().normalize()
     val exportDir = buildDirectory.path.toAbsolutePath().normalize().resolve(Constants.LAUNCH_EXPORT_PATH).resolve(taskName)
 
-    require(rootDir.resolve("gradlew").isRegularFile()) {
-      "No Gradle wrapper script 'gradlew' found in $rootDir. Launch scripts invoke Gradle through the wrapper; generate it with the 'wrapper' task."
-    }
-
     val script = outputDir.resolve(name)
     val batchScript = outputDir.resolve(name.removeSuffix(".sh") + ".bat")
     for (file in listOf(script, batchScript)) {
@@ -174,10 +169,6 @@ public abstract class GenerateLaunchScript : DefaultTask() {
 
     logger.lifecycle("Wrote launch script for '{}' to {}", taskPath, script)
 
-    if (!rootDir.resolve("gradlew.bat").isRegularFile()) {
-      logger.warn("Not writing {}, because there's no Gradle wrapper script 'gradlew.bat' in {}", batchScript, rootDir)
-      return
-    }
     val batchText = template(
       "launch-script.bat",
       mapOf(

@@ -81,7 +81,6 @@ class BatchLaunchScriptTest {
     task.rootDirectory.set(root.toFile())
     task.runTaskNames.set(setOf("runServer"))
     if (random.nextBoolean()) task.scriptDirectory.set(random.directoryName())
-    root.resolve("gradlew").writeText("")
     // Stands in for Gradle: records its arguments, and completes the launch files, which are already there
     val exportDir = projectDir.resolve("build/run-task/launch/runServer")
     val gradleOut = temp.resolve("gradle.txt")
