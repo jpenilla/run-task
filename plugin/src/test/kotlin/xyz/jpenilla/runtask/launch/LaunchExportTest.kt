@@ -270,7 +270,7 @@ class LaunchExportTest {
     assumeTrue(isWindows)
     val dir = temp.resolve("sp ace & 100% !x! ^ü").createDirectories()
     val env = LaunchSpec.Environment(
-      mapOf("RT_SET" to "a 'b' \"c&d\" e&f|g<h>^ %PATH% 100% !x! ünï", "RT_ODD(x86)" to "odd", "RT_LINES" to "a\nb & \"c\nd&\"\r\n%PATH% !x! ^", "RT_EMPTY" to ""),
+      mapOf("RT_SET" to "a 'b' \"c&d\" e&f|g<h>^ %PATH% 100% !x! ünï", "RT_ODD(x86)" to "odd", "RT_LINES" to "a\nb & \"c\nd&\"\r\n%PATH% %# %/ %~- !x! ^", "RT_EMPTY" to ""),
       listOf("RT_REMOVE", "RT_MISSING"),
     )
     val jvmArgs = listOf("-Dtask=a b&c %PATH% !x! ^ \"q\"")

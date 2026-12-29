@@ -328,7 +328,7 @@ internal fun batchAssignments(variables: List<Pair<String, String>>): String = b
     append("set _rt_lf=^\n\n\n")
     append("for /f %%i in ('copy /z \"%~f0\" nul') do set \"_rt_cr=%%i\"\n")
     append("setlocal EnableDelayedExpansion\n")
-    append("for %%# in (\"!_rt_lf!\") do for %%/ in (\"!_rt_cr!\") do (\n")
+    append("for %%# in (\"!_rt_lf!\") do for %%/ in (\"!_rt_cr!\") do for %%- in (\"%%\") do (\n")
     append("  endlocal\n")
     for (command in multiline) {
       append("  ").append(command).append('\n')
@@ -340,15 +340,18 @@ internal fun batchAssignments(variables: List<Pair<String, String>>): String = b
   }
 }
 
-// Neither character is a modifier like the n in %%~nx, so any text can follow
+// The characters aren't modifiers like the n in %%~nx, so any text can follow. Percent signs are inserted the
+// same way where these are used, because %# in a value would be read as the variable.
 private const val BATCH_LF = "%%~#"
 private const val BATCH_CR = "%%~/"
+private const val BATCH_PERCENT = "%%~-"
 
 private fun batchAssignment(name: String, value: String): String = buildString {
   append("set \"")
   // Quotes in the value end and start quoting for cmd. Outside of quotes, special characters need a caret.
   var quoted = true
-  for (c in batchPercent("$name=$value")) {
+  val multiline = value.any { it == '\n' || it == '\r' }
+  for (c in "$name=$value") {
     if (c == '"') {
       quoted = !quoted
     } else if (!quoted && c in "&|<>^()") {
@@ -357,6 +360,7 @@ private fun batchAssignment(name: String, value: String): String = buildString {
     when (c) {
       '\n' -> append(BATCH_LF)
       '\r' -> append(BATCH_CR)
+      '%' -> append(if (multiline) BATCH_PERCENT else "%%")
       else -> append(c)
     }
   }
