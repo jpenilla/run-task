@@ -28,6 +28,9 @@ import org.gradle.api.tasks.options.Option
 import org.gradle.work.DisableCachingByDefault
 import xyz.jpenilla.runtask.launch.LAUNCH_FORMAT
 import xyz.jpenilla.runtask.launch.LaunchFiles
+import xyz.jpenilla.runtask.launch.batchAssignments
+import xyz.jpenilla.runtask.launch.batchPercent
+import xyz.jpenilla.runtask.launch.batchWord
 import xyz.jpenilla.runtask.launch.shQuote
 import xyz.jpenilla.runtask.launch.shWord
 import xyz.jpenilla.runtask.util.Constants
@@ -39,43 +42,43 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.isDirectory
-import kotlin.io.path.isRegularFile
 import kotlin.io.path.writeText
 
 /**
- * Generates a launch script (POSIX sh) for a run task in this project. On Windows, use it
- * from Git Bash.
+ * Generates launch scripts for a run task in this project: a POSIX sh script, and a batch file
+ * for Windows. The sh script also works on Windows, from Git Bash.
  *
- * The script uses Gradle to prepare everything the run task needs, then launches the
- * server or proxy directly, without Gradle in between. It contains no machine-specific
- * paths, so it can be committed.
+ * The scripts use Gradle to prepare everything the run task needs, then launch the
+ * server or proxy directly, without Gradle in between. They contain no machine-specific
+ * paths, so they can be committed.
  *
  * Usage: `./gradlew generateLaunchScript --task=runServer [--name=run-server.sh] [--dir=scripts]`
  */
 @DisableCachingByDefault(because = "Generates scripts on demand in the project directory")
 public abstract class GenerateLaunchScript : DefaultTask() {
   /**
-   * The run task to generate a script for. Either a task name in this project, or a task path.
+   * The run task to generate scripts for. Either a task name in this project, or a task path.
    */
   @get:Input
   @get:Optional
-  @get:Option(option = "task", description = "The run task to generate a launch script for, e.g. 'runServer'.")
+  @get:Option(option = "task", description = "The run task to generate launch scripts for, e.g. 'runServer'.")
   public abstract val runTask: Property<String>
 
   /**
-   * The file name of the generated script. Defaults to `<run task name>.sh`.
+   * The file name of the generated sh script. Defaults to `<run task name>.sh`. The batch file has
+   * the same name, with `.bat` instead of `.sh`.
    */
   @get:Input
   @get:Optional
-  @get:Option(option = "name", description = "The file name of the generated script. Defaults to '<run task name>.sh'.")
+  @get:Option(option = "name", description = "The file name of the generated sh script. Defaults to '<run task name>.sh'. The batch file gets the same name, ending in '.bat'.")
   public abstract val scriptName: Property<String>
 
   /**
-   * The directory to write the script to, relative to the project directory. Defaults to the project directory.
+   * The directory to write the scripts to, relative to the project directory. Defaults to the project directory.
    */
   @get:Input
   @get:Optional
-  @get:Option(option = "dir", description = "The directory to write the script to, relative to the project directory. Defaults to the project directory.")
+  @get:Option(option = "dir", description = "The directory to write the scripts to, relative to the project directory. Defaults to the project directory.")
   public abstract val scriptDirectory: Property<String>
 
   @get:Internal
@@ -104,7 +107,9 @@ public abstract class GenerateLaunchScript : DefaultTask() {
   public fun generate() {
     val taskName = resolveRunTaskName()
     val taskPath = taskPath(taskName)
-    val name = scriptName.getOrElse("$taskName.sh")
+    val name = scriptName.getOrElse("$taskName.sh").let {
+      if (it.endsWith(".bat", ignoreCase = true)) it.dropLast(4) + ".sh" else it
+    }
     require(name.isNotBlank() && name.none { it == '/' || it == '\\' }) {
       "Invalid script name '$name'. Use --dir to choose where the script is written."
     }
@@ -114,25 +119,26 @@ public abstract class GenerateLaunchScript : DefaultTask() {
     val rootDir = rootDirectory.path.toAbsolutePath().normalize()
     val exportDir = buildDirectory.path.toAbsolutePath().normalize().resolve(Constants.LAUNCH_EXPORT_PATH).resolve(taskName)
 
-    require(rootDir.resolve("gradlew").isRegularFile()) {
-      "No Gradle wrapper script 'gradlew' found in $rootDir. Launch scripts invoke Gradle through the wrapper; generate it with the 'wrapper' task."
-    }
-
     val script = outputDir.resolve(name)
-    require(!script.isDirectory()) {
-      "Can't write launch script to $script, a directory with that name exists. Choose another name with --name."
+    val batchScript = outputDir.resolve(name.removeSuffix(".sh") + ".bat")
+    for (file in listOf(script, batchScript)) {
+      require(!file.isDirectory()) {
+        "Can't write launch script to $file, a directory with that name exists. Choose another name with --name."
+      }
     }
 
     val rootRelative = relativePath(outputDir, rootDir)
     val exportRelative = relativePath(outputDir, exportDir)
 
-    // Each word is shell-quoted when needed, so the command can be pasted into a shell as is
-    val regenerateCommand = buildList {
+    val regenerateArgs = buildList {
       add(taskPath(Constants.Tasks.GENERATE_LAUNCH_SCRIPT))
       add("--task=$taskName")
       if (scriptName.isPresent) add("--name=$name")
       if (scriptDirectory.isPresent) add("--dir=" + projectDir.relativize(outputDir).invariantSeparatorsPathString.ifEmpty { "." })
-    }.joinToString(" ") { shWord(it) }
+    }
+    // Each word is quoted when needed, so the command can be pasted into a shell as is
+    val regenerateCommand = regenerateArgs.joinToString(" ") { shWord(it) }
+    val batchRegenerateCommand = regenerateArgs.joinToString(" ") { batchWord(it) }
     // It's also written in a comment, which a line break would end
     require('\n' !in regenerateCommand && '\r' !in regenerateCommand) {
       "Launch script names and directories can't contain line breaks"
@@ -162,6 +168,34 @@ public abstract class GenerateLaunchScript : DefaultTask() {
     makeExecutable(script)
 
     logger.lifecycle("Wrote launch script for '{}' to {}", taskPath, script)
+
+    val batchText = template(
+      "launch-script.bat",
+      mapOf(
+        "@TASK_PATH_REM@" to batchPercent(taskPath),
+        "@FORMAT@" to LAUNCH_FORMAT.toString(),
+        "@REGENERATE_REM@" to batchPercent(batchRegenerateCommand),
+        "@SETTINGS@" to batchAssignments(
+          listOf(
+            "_rt_format" to LAUNCH_FORMAT.toString(),
+            "_rt_task" to taskPath,
+            "_rt_regenerate" to batchRegenerateCommand,
+            // Relative to the script, which makes them absolute
+            "_rt_root" to batchDirectory(rootRelative),
+            "_rt_export" to batchDirectory(exportRelative),
+          )
+        ).trimEnd(),
+        "@LAUNCH_BAT@" to LaunchFiles.BATCH_SCRIPT,
+        "@JVM_ARG_FILE@" to LaunchFiles.JVM_ARG_FILE,
+        "@FORMAT_FILE@" to LaunchFiles.FORMAT,
+        "@EXPORT_PROPERTY@" to Constants.Properties.EXPORT_LAUNCH,
+        "@EXPORT_TASK_PROPERTY@" to Constants.Properties.EXPORT_LAUNCH_TASK,
+        "@FORMAT_PROPERTY@" to Constants.Properties.LAUNCH_FORMAT,
+      )
+    )
+    // cmd can fail to find labels in batch files with LF line endings
+    batchScript.writeText(batchText.replace("\r\n", "\n").replace("\n", "\r\n"))
+    logger.lifecycle("Wrote launch script for '{}' to {}", taskPath, batchScript)
   }
 
   private fun resolveRunTaskName(): String {
@@ -196,9 +230,9 @@ public abstract class GenerateLaunchScript : DefaultTask() {
     return buildString {
       append(problem).append("\n\n")
       append("Usage: ./gradlew ").append(self).append(" --task=<run task> [--name=<script name>] [--dir=<directory>]\n\n")
-      append("  --task  The run task to generate a launch script for (required)\n")
-      append("  --name  The script's file name (default: <task>.sh)\n")
-      append("  --dir   Where to write the script, relative to the project directory (default: the project directory)\n\n")
+      append("  --task  The run task to generate launch scripts for (required)\n")
+      append("  --name  The sh script's file name (default: <task>.sh); the batch file's ends in .bat instead\n")
+      append("  --dir   Where to write the scripts, relative to the project directory (default: the project directory)\n\n")
       if (available.isEmpty()) {
         append("Project '").append(projectPath.get()).append("' has no run tasks.")
       } else {
@@ -223,6 +257,11 @@ public abstract class GenerateLaunchScript : DefaultTask() {
   private fun shSuffix(relative: Path): String {
     val path = relative.invariantSeparatorsPathString
     return if (path.isEmpty()) "" else shQuote("/$path")
+  }
+
+  private fun batchDirectory(relative: Path): String {
+    val path = relative.invariantSeparatorsPathString
+    return if (path.isEmpty()) "" else path.replace('/', '\\') + "\\"
   }
 
   private fun template(name: String, replacements: Map<String, String>): String {
