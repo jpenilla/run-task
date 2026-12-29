@@ -26,10 +26,12 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
+import kotlin.system.exitProcess
 
 class LaunchExportTest {
   private val trickyValues = listOf(
@@ -231,6 +233,101 @@ class LaunchExportTest {
     assertEquals("-Dtask|-Dextra|*|-Dq=a b|-Ds=\"x\"|-e|\$HOME|\$(echo|no)|`no`|Main|from task|from user|", output)
     // No extra JVM arguments
     assertEquals("-Dtask|Main|from task|", run(listOf("/bin/sh", dir.resolve(LaunchFiles.SHELL_SCRIPT).toString(), "")))
+  }
+
+  @Test
+  fun batchAssignmentsEscape() {
+    assertEquals("set \"A=100%% & <b>\"\n", batchAssignments(listOf("A" to "100% & <b>")))
+    // Quotes in the value end and start quoting
+    assertEquals("set \"A=x\"y^&z\"&\"\n", batchAssignments(listOf("A" to "x\"y&z\"&")))
+    // UTF-8 is only switched to when needed
+    assertTrue("chcp 65001" in batchAssignments(listOf("A" to "ünïcödé")))
+    assertTrue(isBatchAssignable("A", "x"))
+    assertFalse(isBatchAssignable("A", "x\ny"))
+    assertFalse(isBatchAssignable("A", "x".repeat(8191)))
+  }
+
+  @Test
+  fun batchWordQuotesOnlyWhenNeeded() {
+    assertEquals("--task=runServer", batchWord("--task=runServer"))
+    assertEquals("\"--name=my server.sh\"", batchWord("--name=my server.sh"))
+    assertEquals("\"--dir=a&b\"", batchWord("--dir=a&b"))
+  }
+
+  @Test
+  fun batchLauncherOnlyOnWindows(@TempDir dir: Path) {
+    val batch = dir.resolve(LaunchFiles.BATCH_SCRIPT)
+    LaunchFiles.write(dir, launch(javaExecutable = "C:\\jdk\\bin\\java.exe"), windows = true)
+    val text = batch.readText()
+    assertTrue("set \"_rt_java=C:\\jdk\\bin\\java.exe\"\r\n" in text, text)
+    assertFalse(Regex("(?<!\r)\n").containsMatchIn(text), text)
+    LaunchFiles.write(dir, launch(), windows = false)
+    assertFalse(batch.exists())
+  }
+
+  @Test
+  fun batchLauncherPassesEverythingThrough(@TempDir temp: Path) {
+    assumeTrue(isWindows)
+    val dir = temp.resolve("sp ace & 100% !x! ^ü").createDirectories()
+    val env = LaunchSpec.Environment(
+      mapOf("RT_SET" to "a 'b' \"c&d\" e&f|g<h>^ %PATH% 100% !x! ünï", "RT_ODD(x86)" to "odd"),
+      listOf("RT_REMOVE", "RT_MISSING"),
+    )
+    val jvmArgs = listOf("-Dtask=a b&c %PATH% !x! ^ \"q\"")
+    val launch = launch(
+      javaExecutable = Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
+      environment = env,
+      jvmArgs = jvmArgs,
+      mainArgs = listOf("-cp", System.getProperty("java.class.path"), PrintLaunch::class.java.name, "from task & !y! %PATH%"),
+    ).copy(workingDirectory = dir.toString())
+    LaunchFiles.write(dir, launch, windows = true)
+
+    val output = temp.resolve("output.txt")
+    val process = ProcessBuilder("cmd.exe", "/d", "/c", LaunchFiles.BATCH_SCRIPT).directory(dir.toFile()).redirectErrorStream(true).apply {
+      environment()["RT_REMOVE"] = "x"
+      environment()["RT_KEEP"] = "kept"
+      environment()["_rt_jvm_args"] = "-Dprint.to=\"$output\" -Dprint.exit=7 \"-Dextra=x & y ! ^ %PATH%\""
+      environment()["_rt_args"] = " --world=foo \"b & c\" d!e ^ %PATH% x&y|z"
+    }.start()
+    val console = process.inputStream.bufferedReader().readText()
+    assertTrue(process.waitFor(30, TimeUnit.SECONDS))
+    assertEquals(7, process.exitValue(), console)
+    val lines = output.readText().lines()
+    assertEquals("args=" + listOf("from task & !y! %PATH%", "--world=foo", "b & c", "d!e", "^", "%PATH%", "x&y|z").joinToString("|~|"), lines[0])
+    assertEquals("task=a b&c %PATH% !x! ^ \"q\"", lines[1])
+    assertEquals("extra=x & y ! ^ %PATH%", lines[2])
+    assertEquals("dir=$dir", lines[3])
+    assertTrue("RT_SET=" + env.set["RT_SET"] in lines, lines.toString())
+    assertTrue("RT_ODD(x86)=odd" in lines)
+    assertTrue("RT_KEEP=kept" in lines)
+    assertFalse(lines.any { it.startsWith("RT_REMOVE=") || it.startsWith("_rt_") }, lines.toString())
+  }
+
+  @Test
+  fun batchLauncherFailsForUnsupportedValues(@TempDir dir: Path) {
+    assumeTrue(isWindows)
+    val env = LaunchSpec.Environment(mapOf("A" to "x\ny"), emptyList())
+    LaunchFiles.write(dir, launch(javaExecutable = "C:\\jdk\\bin\\java.exe", environment = env), windows = true)
+    val process = ProcessBuilder("cmd.exe", "/d", "/c", LaunchFiles.BATCH_SCRIPT).directory(dir.toFile()).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().readText()
+    assertTrue(process.waitFor(30, TimeUnit.SECONDS))
+    assertEquals(1, process.exitValue(), output)
+    assertTrue(output.startsWith("Can't launch ':runServer' from a batch file"), output)
+  }
+
+  /** Launched by [batchLauncherPassesEverythingThrough]. */
+  object PrintLaunch {
+    @JvmStatic
+    fun main(args: Array<String>) {
+      val lines = listOf(
+        "args=" + args.joinToString("|~|"),
+        "task=" + System.getProperty("task"),
+        "extra=" + System.getProperty("extra"),
+        "dir=" + System.getProperty("user.dir"),
+      ) + System.getenv().map { "${it.key}=${it.value}" }
+      Path.of(System.getProperty("print.to")).writeText(lines.joinToString("\n"))
+      exitProcess(System.getProperty("print.exit").toInt())
+    }
   }
 
   private fun run(command: List<String>): String {
